@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "257019332437",
+    "project_id": "campusswap-57d2c",
+    "storage_bucket": "campusswap-57d2c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:257019332437:android:8f0534bc841cf06775d1dc",
+        "android_client_info": {
+          "package_name": "com.example.campusswap"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA5tSRjFdb60XpgXPFU13V0JkukJU0M7xc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
