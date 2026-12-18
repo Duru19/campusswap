@@ -4,14 +4,16 @@ import 'package:flutter/foundation.dart';
 
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
+import '../services/email_code_service.dart';
 
 /// Shared state for the signed-in user.
 class AuthProvider extends ChangeNotifier {
-  AuthProvider(this._service) {
+  AuthProvider(this._service, this._codes) {
     _sub = _service.userChanges().listen(_onUserChanged);
   }
 
   final AuthService _service;
+  final EmailCodeService _codes;
   StreamSubscription<AppUser?>? _sub;
 
   AppUser? _user;
@@ -51,6 +53,24 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Sends a 6-digit code to [email]. Returns an error message or null.
+  Future<String?> sendSignUpCode(String email) async {
+    _setBusy(true);
+    try {
+      await _codes.sendCode(email);
+      return null;
+    } on EmailCodeFailure catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'Could not send the code. Please try again.';
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  bool checkSignUpCode(String email, String code) =>
+      _codes.verify(email, code);
+
   Future<String?> signUp({
     required String name,
     required String email,
@@ -66,6 +86,7 @@ class AuthProvider extends ChangeNotifier {
         password: password,
         phone: phone,
       );
+      _codes.clear();
       return null;
     } on AuthFailure catch (e) {
       return e.message;

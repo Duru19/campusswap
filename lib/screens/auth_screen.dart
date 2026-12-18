@@ -42,6 +42,31 @@ class _AuthScreenState extends State<AuthScreen> {
     final userEmail = email.text.trim().toLowerCase();
     final wasSignUp = signUp;
 
+    if (signUp) {
+      // Step 1: send a 6-digit code to the email address.
+      final sendError = await auth.sendSignUpCode(userEmail);
+      if (sendError != null) {
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(sendError),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+        return;
+      }
+      if (!mounted) return;
+
+      // Step 2: the user types the code from the email.
+      final verified = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _CodeDialog(email: userEmail),
+      );
+      if (verified != true) return;
+    }
+
+    // Step 3: create the account (sign up) or log in.
     final error = signUp
         ? await auth.signUp(
             name: name.text.trim(),
@@ -185,6 +210,95 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Asks for the 6-digit code that was sent to [email].
+class _CodeDialog extends StatefulWidget {
+  const _CodeDialog({required this.email});
+
+  final String email;
+
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
+
+class _CodeDialogState extends State<_CodeDialog> {
+  final code = TextEditingController();
+  String? error;
+  bool resending = false;
+
+  @override
+  void dispose() {
+    code.dispose();
+    super.dispose();
+  }
+
+  void verify() {
+    final ok =
+        context.read<AuthProvider>().checkSignUpCode(widget.email, code.text);
+    if (ok) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() => error = 'Wrong or expired code.');
+    }
+  }
+
+  Future<void> resend() async {
+    final auth = context.read<AuthProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => resending = true);
+    final sendError = await auth.sendSignUpCode(widget.email);
+    if (!mounted) return;
+    setState(() {
+      resending = false;
+      error = sendError;
+    });
+    if (sendError == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('A new code was sent.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Check your email'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('We sent a 6-digit code to ${widget.email}.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: code,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            decoration: InputDecoration(
+              labelText: 'Verification code',
+              errorText: error,
+            ),
+            onSubmitted: (_) => verify(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: resending ? null : resend,
+          child: const Text('Resend'),
+        ),
+        FilledButton(
+          onPressed: verify,
+          child: const Text('Verify'),
+        ),
+      ],
     );
   }
 }
