@@ -19,8 +19,6 @@ jobs:
         with:
           channel: stable
 
-      - name: Generate Flutter project files
-        run: flutter create --platforms=android .
 
       - name: Install dependencies
         run: flutter pub get
