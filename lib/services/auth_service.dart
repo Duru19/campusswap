@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/app_user.dart';
+import 'firestore_write.dart';
 
 /// Thrown with a message that can be shown directly to the user.
 class AuthFailure implements Exception {
@@ -16,11 +17,14 @@ class AuthFailure implements Exception {
 /// FirebaseAuth directly.
 class AuthService {
   AuthService({FirebaseAuth? auth, FirebaseFirestore? db})
-      : _auth = auth ?? FirebaseAuth.instance,
-        _db = db ?? FirebaseFirestore.instance;
+      : _authOverride = auth,
+        _dbOverride = db;
 
-  final FirebaseAuth _auth;
-  final FirebaseFirestore _db;
+  // Created lazily so tests can use a fake service without Firebase.
+  final FirebaseAuth? _authOverride;
+  final FirebaseFirestore? _dbOverride;
+  FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
+  FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _users =>
       _db.collection('users');
@@ -95,6 +99,19 @@ class AuthService {
         'Please check your connection.',
       );
     }
+  }
+
+  /// Updates the name and phone in `users/{uid}` and the Auth display name.
+  /// Returns false if the change was saved offline and will sync later.
+  Future<bool> updateProfile(AppUser user) async {
+    final current = _auth.currentUser;
+    if (current != null && current.displayName != user.name) {
+      // Not awaited: Firebase Auth needs a connection, Firestore does not.
+      current.updateDisplayName(user.name).ignore();
+    }
+    return waitForServer(
+      _users.doc(user.uid).set(user.toMap(), SetOptions(merge: true)),
+    );
   }
 
   Future<void> signOut() => _auth.signOut();
