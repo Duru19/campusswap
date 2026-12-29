@@ -163,9 +163,16 @@ class _AuthScreenState extends State<AuthScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Password',
                       ),
-                      validator: (v) => (v ?? '').isEmpty
-                          ? 'Password is required'
-                          : null,
+                      validator: (v) {
+                        final text = v ?? '';
+                        if (text.isEmpty) return 'Password is required';
+                        // Checked before the email code is sent, so the
+                        // user does not find out only after verifying.
+                        if (signUp && text.length < 6) {
+                          return 'Use at least 6 characters';
+                        }
+                        return null;
+                      },
                     ),
                     if (signUp) ...[
                       const SizedBox(height: 12),
