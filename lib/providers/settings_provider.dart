@@ -37,4 +37,15 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
     await _service.saveHomeCategory(value);
   }
+
+  /// The tab the user had open last time; 0 if nothing valid is saved.
+  Future<int> lastTab(String uid) async {
+    try {
+      return await _service.loadLastTab(uid);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> saveLastTab(String uid, int tab) => _service.saveLastTab(uid, tab);
 }
