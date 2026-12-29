@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/listing.dart';
 import '../providers/auth_provider.dart';
 import '../providers/listing_provider.dart';
+import '../services/firestore_write.dart';
 import '../utils/ui_helpers.dart';
 
 // SCREEN 6: CREATE / EDIT LISTING
@@ -57,6 +58,7 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
   }
 
   Future<void> submit() async {
+    if (saving) return; // ignore repeated quick taps
     if (!formKey.currentState!.validate()) return;
 
     final user = context.read<AuthProvider>().user;
@@ -89,15 +91,16 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
 
     setState(() => saving = true);
     try {
-      if (isNew) {
-        await provider.create(item);
-      } else {
-        await provider.update(item);
-      }
+      final synced =
+          isNew ? await provider.create(item) : await provider.update(item);
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            isNew ? 'Listing posted successfully.' : 'Listing updated.',
+            !synced
+                ? offlineSavedMessage
+                : isNew
+                    ? 'Listing posted successfully.'
+                    : 'Listing updated.',
           ),
         ),
       );
@@ -158,6 +161,7 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: title,
+                maxLength: 60,
                 decoration: const InputDecoration(labelText: 'Title'),
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'Title is required' : null,
@@ -167,6 +171,7 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                 controller: description,
                 minLines: 2,
                 maxLines: 4,
+                maxLength: 500,
                 decoration: const InputDecoration(labelText: 'Description'),
                 validator: (v) => (v ?? '').trim().isEmpty
                     ? 'Description is required'
@@ -185,6 +190,9 @@ class _ListingFormScreenState extends State<ListingFormScreen> {
                       double.tryParse((v ?? '').replaceAll(',', '.'));
                   if (number == null || !number.isFinite || number < 0) {
                     return 'Enter a valid price';
+                  }
+                  if (number > 1000000) {
+                    return 'Price is too high';
                   }
                   return null;
                 },
