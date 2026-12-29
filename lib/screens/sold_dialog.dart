@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/listing.dart';
+import '../providers/auth_provider.dart';
 import '../providers/listing_provider.dart';
+import '../services/firestore_write.dart';
 import '../utils/ui_helpers.dart';
 
 // SCREEN 7: MARK AS SOLD
@@ -28,6 +30,7 @@ class _SoldDialogState extends State<SoldDialog> {
   }
 
   Future<void> confirm() async {
+    if (saving) return; // ignore repeated quick taps
     if (!formKey.currentState!.validate()) return;
 
     final provider = context.read<ListingProvider>();
@@ -36,10 +39,12 @@ class _SoldDialogState extends State<SoldDialog> {
 
     setState(() => saving = true);
     try {
-      await provider.markSold(widget.item.id, buyer.text.trim());
+      final synced = await provider.markSold(widget.item.id, buyer.text.trim());
       navigator.pop();
       messenger.showSnackBar(
-        const SnackBar(content: Text('Listing marked as sold.')),
+        SnackBar(
+          content: Text(synced ? 'Listing marked as sold.' : offlineSavedMessage),
+        ),
       );
     } catch (_) {
       if (mounted) setState(() => saving = false);
@@ -68,9 +73,17 @@ class _SoldDialogState extends State<SoldDialog> {
               decoration: const InputDecoration(
                 labelText: 'Buyer university email',
               ),
-              validator: (v) => validEmail(v ?? '')
-                  ? null
-                  : 'Enter a valid university email',
+              validator: (v) {
+                final email = (v ?? '').trim().toLowerCase();
+                if (!validEmail(email)) {
+                  return 'Enter a valid university email';
+                }
+                final me = context.read<AuthProvider>().user?.email ?? '';
+                if (email == me.toLowerCase()) {
+                  return 'You cannot sell an item to yourself';
+                }
+                return null;
+              },
             ),
           ],
         ),
