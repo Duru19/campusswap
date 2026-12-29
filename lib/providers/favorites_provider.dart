@@ -29,6 +29,7 @@ class FavoritesProvider extends ChangeNotifier {
     _sub?.cancel();
     _sub = null;
     _ids = {};
+    _pending.clear();
     _error = null;
     _loading = uid != null;
     if (uid != null) _listen(uid);
@@ -60,16 +61,38 @@ class FavoritesProvider extends ChangeNotifier {
     _listen(uid);
   }
 
-  /// Returns true if the item is now a favorite.
-  Future<bool> toggle(String listingId) async {
+  // Listing ids whose change is still being saved. Used to ignore repeated
+  // quick taps on the heart.
+  final Set<String> _pending = {};
+
+  bool isPending(String listingId) => _pending.contains(listingId);
+
+  /// Adds or removes a favorite. Returns null if a change for this listing
+  /// is still running, otherwise whether it was added and whether the
+  /// server confirmed it (false = saved offline, will sync later).
+  Future<({bool added, bool synced})?> toggle(String listingId) async {
     final uid = _uid;
-    if (uid == null) return false;
-    if (_ids.contains(listingId)) {
-      await _service.remove(uid, listingId);
-      return false;
+    if (uid == null || _pending.contains(listingId)) return null;
+    _pending.add(listingId);
+
+    final adding = !_ids.contains(listingId);
+    // Show the change at once; the Firestore stream confirms it.
+    _ids = adding ? {..._ids, listingId} : ({..._ids}..remove(listingId));
+    notifyListeners();
+
+    try {
+      final synced = adding
+          ? await _service.add(uid, listingId)
+          : await _service.remove(uid, listingId);
+      return (added: adding, synced: synced);
+    } catch (_) {
+      // Undo the change on the screen.
+      _ids = adding ? ({..._ids}..remove(listingId)) : {..._ids, listingId};
+      rethrow;
+    } finally {
+      _pending.remove(listingId);
+      notifyListeners();
     }
-    await _service.add(uid, listingId);
-    return true;
   }
 
   @override

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/listing.dart';
 import '../providers/favorites_provider.dart';
+import '../services/firestore_write.dart';
 import '../utils/ui_helpers.dart';
 
 /// Heart button that saves / removes a listing in the user's favorites.
@@ -14,12 +15,17 @@ class FavoriteButton extends StatelessWidget {
 
   Future<void> _toggle(BuildContext context) async {
     try {
-      final added =
+      final result =
           await context.read<FavoritesProvider>().toggle(listingId);
-      if (!context.mounted) return;
+      // null = a change for this listing is still running (quick taps).
+      if (result == null || !context.mounted) return;
       showSnack(
         context,
-        added ? 'Added to favorites.' : 'Removed from favorites.',
+        !result.synced
+            ? offlineSavedMessage
+            : result.added
+                ? 'Added to favorites.'
+                : 'Removed from favorites.',
       );
     } catch (_) {
       if (!context.mounted) return;
