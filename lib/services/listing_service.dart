@@ -1,20 +1,38 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/listing.dart';
+import 'firestore_write.dart';
+
+/// One update of the listings stream.
+class ListingsSnapshot {
+  const ListingsSnapshot(this.items, {this.fromCache = false});
+
+  final List<Listing> items;
+
+  /// True when the data comes from the device cache (no connection).
+  final bool fromCache;
+}
 
 /// Create, read, update and delete for listings in Firestore.
+/// Firestore's offline persistence keeps a copy of the listings on the
+/// device, so the last loaded list is still shown without a connection.
 class ListingService {
   ListingService({FirebaseFirestore? db})
-      : _db = db ?? FirebaseFirestore.instance;
+      : _dbOverride = db;
 
-  final FirebaseFirestore _db;
+  // Created lazily so tests can use a fake service without Firebase.
+  final FirebaseFirestore? _dbOverride;
+  FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _listings =>
       _db.collection('listings');
 
-  /// Live list of all listings, newest first.
-  Stream<List<Listing>> watchListings() {
-    return _listings.snapshots().map((snapshot) {
+  /// Live list of all listings, newest first, with a flag that says
+  /// whether the data came from the cache.
+  Stream<ListingsSnapshot> watchListings() {
+    return _listings
+        .snapshots(includeMetadataChanges: true)
+        .map((snapshot) {
       final items = snapshot.docs
           .map((doc) => Listing.fromMap(doc.data(), doc.id))
           .toList();
@@ -25,26 +43,32 @@ class ListingService {
         final bTime = b.createdAt?.millisecondsSinceEpoch ?? 0;
         return bTime.compareTo(aTime);
       });
-      return items;
+      return ListingsSnapshot(
+        items,
+        fromCache: snapshot.metadata.isFromCache,
+      );
     });
   }
 
-  Future<void> create(Listing listing) async {
-    await _listings.add(listing.toMap());
+  // Each write returns true if the server confirmed it and false if it was
+  // saved on the device and will be sent when the connection is back.
+
+  Future<bool> create(Listing listing) {
+    return waitForServer(_listings.doc().set(listing.toMap()));
   }
 
-  Future<void> update(Listing listing) async {
-    await _listings.doc(listing.id).update(listing.toMap());
+  Future<bool> update(Listing listing) {
+    return waitForServer(_listings.doc(listing.id).update(listing.toMap()));
   }
 
-  Future<void> delete(String id) async {
-    await _listings.doc(id).delete();
+  Future<bool> delete(String id) {
+    return waitForServer(_listings.doc(id).delete());
   }
 
-  Future<void> markSold(String id, String buyerEmail) async {
-    await _listings.doc(id).update({
+  Future<bool> markSold(String id, String buyerEmail) {
+    return waitForServer(_listings.doc(id).update({
       'sold': true,
       'buyerEmail': buyerEmail.trim().toLowerCase(),
-    });
+    }));
   }
 }
