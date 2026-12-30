@@ -98,6 +98,26 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Saves a new name and phone. Returns false if saved offline.
+  Future<bool> updateProfile({
+    required String name,
+    required String phone,
+  }) async {
+    final current = _user;
+    if (current == null) return false;
+    final updated = AppUser(
+      uid: current.uid,
+      name: name,
+      email: current.email,
+      phone: phone,
+      createdAt: current.createdAt,
+    );
+    final synced = await _service.updateProfile(updated);
+    _user = updated;
+    notifyListeners();
+    return synced;
+  }
+
   Future<void> signOut() async {
     await _service.signOut();
     _user = null;
