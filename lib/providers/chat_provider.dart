@@ -89,7 +89,8 @@ class ChatProvider extends ChangeNotifier {
   Stream<List<ChatMessage>> watchMessages(String chatId) =>
       _service.watchMessages(chatId);
 
-  Future<void> sendText(String chatId, String text) {
+  /// Returns false if the message was saved offline and will sync later.
+  Future<bool> sendText(String chatId, String text) {
     final user = _user!;
     final message = ChatMessage(
       id: '',
@@ -101,7 +102,7 @@ class ChatProvider extends ChangeNotifier {
     return _service.send(chatId, message, text);
   }
 
-  Future<void> sendOffer(String chatId, double price, String note) {
+  Future<bool> sendOffer(String chatId, double price, String note) {
     final user = _user!;
     final message = ChatMessage(
       id: '',
@@ -115,7 +116,7 @@ class ChatProvider extends ChangeNotifier {
     return _service.send(chatId, message, 'Offer: ${priceText(price)}');
   }
 
-  Future<void> respondToOffer(
+  Future<bool> respondToOffer(
     String chatId,
     ChatMessage offer, {
     required bool accept,

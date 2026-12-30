@@ -5,6 +5,7 @@ import '../models/chat.dart';
 import '../models/chat_message.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
+import '../services/firestore_write.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/state_views.dart';
 import 'detail_screen.dart';
@@ -31,6 +32,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final input = TextEditingController();
   late Stream<List<ChatMessage>> messages;
   bool sending = false;
+  final Set<String> responding = {};
 
   @override
   void initState() {
@@ -52,15 +54,25 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _sendText() async {
+    // The keyboard's send key also calls this, so check the flag here too:
+    // quick repeated presses must not send the same message twice.
+    if (sending) return;
     final text = input.text.trim();
     if (text.isEmpty) return;
 
     final messenger = ScaffoldMessenger.of(context);
     setState(() => sending = true);
     try {
-      await context.read<ChatProvider>().sendText(widget.chat.id, text);
       input.clear();
+      final synced =
+          await context.read<ChatProvider>().sendText(widget.chat.id, text);
+      if (!synced) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text(offlineSavedMessage)),
+        );
+      }
     } catch (_) {
+      input.text = text; // give the text back so it can be sent again
       messenger.showSnackBar(
         SnackBar(
           content: const Text('Message could not be sent.'),
@@ -83,9 +95,16 @@ class _ChatScreenState extends State<ChatScreen> {
     if (result == null) return;
 
     try {
-      await provider.sendOffer(widget.chat.id, result.$1, result.$2);
+      final synced =
+          await provider.sendOffer(widget.chat.id, result.$1, result.$2);
       messenger.showSnackBar(
-        SnackBar(content: Text('Offer of ${priceText(result.$1)} sent.')),
+        SnackBar(
+          content: Text(
+            synced
+                ? 'Offer of ${priceText(result.$1)} sent.'
+                : offlineSavedMessage,
+          ),
+        ),
       );
     } catch (_) {
       messenger.showSnackBar(
@@ -98,17 +117,22 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _respond(ChatMessage offer, bool accept) async {
+    // Ignore a second tap on Accept / Reject while the first is saving.
+    if (responding.contains(offer.id)) return;
+    responding.add(offer.id);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await context
+      final synced = await context
           .read<ChatProvider>()
           .respondToOffer(widget.chat.id, offer, accept: accept);
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            accept
-                ? 'Offer accepted. You can now mark the item as sold.'
-                : 'Offer rejected.',
+            !synced
+                ? offlineSavedMessage
+                : accept
+                    ? 'Offer accepted. You can now mark the item as sold.'
+                    : 'Offer rejected.',
           ),
         ),
       );
@@ -119,6 +143,8 @@ class _ChatScreenState extends State<ChatScreen> {
           backgroundColor: Colors.red.shade700,
         ),
       );
+    } finally {
+      responding.remove(offer.id);
     }
   }
 
@@ -133,9 +159,16 @@ class _ChatScreenState extends State<ChatScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.chat.otherName(myUid)),
+            // One line each, so long names or titles cannot overflow.
+            Text(
+              widget.chat.otherName(myUid),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             Text(
               widget.chat.listingTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13),
             ),
           ],
