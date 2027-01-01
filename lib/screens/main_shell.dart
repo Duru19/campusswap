@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../models/listing.dart';
 import '../providers/auth_provider.dart';
+import '../providers/settings_provider.dart';
+import '../widgets/offline_banner.dart';
 import 'detail_screen.dart';
 import 'favorites_screen.dart';
 import 'home_screen.dart';
@@ -21,7 +23,27 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  int tab = 0; // local UI state only
+  int tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreTab();
+  }
+
+  /// Opens the tab the user had open last time (saved per user).
+  Future<void> _restoreTab() async {
+    final uid = context.read<AuthProvider>().user?.uid;
+    if (uid == null) return;
+    final saved = await context.read<SettingsProvider>().lastTab(uid);
+    if (mounted && saved != tab) setState(() => tab = saved);
+  }
+
+  void selectTab(int value) {
+    setState(() => tab = value);
+    final uid = context.read<AuthProvider>().user?.uid;
+    if (uid != null) context.read<SettingsProvider>().saveLastTab(uid, value);
+  }
 
   void openDetails(Listing item) {
     Navigator.push(
@@ -73,12 +95,12 @@ class _MainShellState extends State<MainShell> {
     final screens = [
       HomeScreen(
         onTap: openDetails,
-        onSearch: () => setState(() => tab = 1),
+        onSearch: () => selectTab(1),
       ),
       SearchScreen(onTap: openDetails),
       ListingFormScreen(
         embedded: true,
-        onComplete: () => setState(() => tab = 0),
+        onComplete: () => selectTab(0),
       ),
       FavoritesScreen(onTap: openDetails),
       ProfileScreen(onTap: openDetails, onEdit: editListing),
@@ -111,10 +133,15 @@ class _MainShellState extends State<MainShell> {
             ),
         ],
       ),
-      body: IndexedStack(index: tab, children: screens),
+      body: Column(
+        children: [
+          const OfflineBanner(),
+          Expanded(child: IndexedStack(index: tab, children: screens)),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (value) => setState(() => tab = value),
+        onDestinationSelected: selectTab,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
