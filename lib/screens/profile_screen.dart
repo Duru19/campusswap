@@ -5,8 +5,10 @@ import '../models/listing.dart';
 import '../providers/auth_provider.dart';
 import '../providers/listing_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/firestore_write.dart';
 import '../utils/ui_helpers.dart';
 import '../widgets/state_views.dart';
+import 'edit_profile_screen.dart';
 
 // SCREEN 8: MY PROFILE
 
@@ -25,7 +27,8 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  bool sold = false; // local toggle: Active / Sold
+  // Local toggle: 0 = Active, 1 = Sold, 2 = Bought.
+  int section = 0;
 
   Future<void> delete(Listing item) async {
     final provider = context.read<ListingProvider>();
@@ -51,9 +54,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (confirmed != true) return;
 
     try {
-      await provider.delete(item.id);
+      final synced = await provider.delete(item.id);
       messenger.showSnackBar(
-        SnackBar(content: Text('${item.title} deleted.')),
+        SnackBar(
+          content: Text(synced ? '${item.title} deleted.' : offlineSavedMessage),
+        ),
       );
     } catch (_) {
       messenger.showSnackBar(
@@ -73,7 +78,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (user == null) return const SizedBox.shrink();
 
-    final items = provider.listingsOf(user.uid, sold: sold);
+    final bought = section == 2;
+    final items = bought
+        ? provider.boughtBy(user.email)
+        : provider.listingsOf(user.uid, sold: section == 1);
 
     Widget list;
     if (provider.isLoading) {
@@ -82,9 +90,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       list = ErrorView(message: provider.error!, onRetry: provider.retry);
     } else if (items.isEmpty) {
       list = EmptyView(
-        message: sold
-            ? 'You have not sold anything yet.'
-            : 'You have no active listings. Tap Sell to add one.',
+        message: switch (section) {
+          1 => 'You have not sold anything yet.',
+          2 => 'You have not bought anything yet.',
+          _ => 'You have no active listings. Tap Sell to add one.',
+        },
       );
     } else {
       list = Column(
@@ -95,10 +105,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 width: 55,
                 child: listingImage(item, height: 55),
               ),
-              title: Text(item.title),
-              subtitle: Text(priceText(item.price)),
+              title: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                bought
+                    ? '${priceText(item.price)} · from ${item.sellerName}'
+                    : priceText(item.price),
+              ),
               onTap: () => widget.onTap(item),
-              trailing: PopupMenuButton<String>(
+              // Bought items belong to someone else: no edit or delete.
+              trailing: bought
+                  ? const Icon(Icons.chevron_right)
+                  : PopupMenuButton<String>(
                 onSelected: (action) {
                   if (action == 'Edit') {
                     widget.onEdit(item);
@@ -131,7 +152,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
         Text(user.email, textAlign: TextAlign.center),
-        const SizedBox(height: 8),
+        if (user.phone.isNotEmpty)
+          Text(user.phone, textAlign: TextAlign.center),
+        Center(
+          child: TextButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+            ),
+            icon: const Icon(Icons.edit, size: 18),
+            label: const Text('Edit profile'),
+          ),
+        ),
         // Saved with Shared Preferences and restored on restart.
         SwitchListTile(
           title: const Text('Dark mode'),
@@ -139,13 +171,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onChanged: settings.setDarkMode,
         ),
         const SizedBox(height: 8),
-        SegmentedButton<bool>(
+        SegmentedButton<int>(
           segments: const [
-            ButtonSegment(value: false, label: Text('Active')),
-            ButtonSegment(value: true, label: Text('Sold')),
+            ButtonSegment(value: 0, label: Text('Active')),
+            ButtonSegment(value: 1, label: Text('Sold')),
+            ButtonSegment(value: 2, label: Text('Bought')),
           ],
-          selected: {sold},
-          onSelectionChanged: (value) => setState(() => sold = value.first),
+          selected: {section},
+          onSelectionChanged: (value) =>
+              setState(() => section = value.first),
         ),
         const SizedBox(height: 12),
         list,
