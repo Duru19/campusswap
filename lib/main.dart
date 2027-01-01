@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +9,7 @@ import 'providers/chat_provider.dart';
 import 'providers/favorites_provider.dart';
 import 'providers/listing_provider.dart';
 import 'providers/review_provider.dart';
+import 'providers/search_history_provider.dart';
 import 'providers/settings_provider.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_shell.dart';
@@ -16,6 +18,7 @@ import 'services/chat_service.dart';
 import 'services/email_code_service.dart';
 import 'services/favorite_service.dart';
 import 'services/listing_service.dart';
+import 'services/recent_search_service.dart';
 import 'services/review_service.dart';
 import 'services/settings_service.dart';
 import 'utils/ui_helpers.dart';
@@ -25,6 +28,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // Keep a copy of the loaded data on the device, so it is still shown
+  // without a connection. Writes made offline are sent later.
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
   );
 
   // Load saved settings before the first frame so the theme is right.
@@ -70,7 +80,7 @@ class CampusSwapApp extends StatelessWidget {
         ),
         // These providers start / stop listening when the user changes.
         ChangeNotifierProxyProvider<AuthProvider, ListingProvider>(
-          create: (_) => ListingProvider(ListingService()),
+          create: (_) => ListingProvider(ListingService(), SettingsService()),
           update: (_, auth, listings) =>
               listings!..updateUser(auth.user?.uid),
         ),
@@ -82,6 +92,11 @@ class CampusSwapApp extends StatelessWidget {
         ChangeNotifierProxyProvider<AuthProvider, ChatProvider>(
           create: (_) => ChatProvider(ChatService()),
           update: (_, auth, chats) => chats!..updateUser(auth.user),
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, SearchHistoryProvider>(
+          create: (_) => SearchHistoryProvider(RecentSearchService()),
+          update: (_, auth, history) =>
+              history!..updateUser(auth.user?.uid),
         ),
         ChangeNotifierProvider<ReviewProvider>(
           create: (_) => ReviewProvider(ReviewService()),
