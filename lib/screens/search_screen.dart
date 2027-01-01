@@ -3,10 +3,44 @@ import 'package:provider/provider.dart';
 
 import '../models/listing.dart';
 import '../providers/listing_provider.dart';
+import '../providers/search_history_provider.dart';
 import '../widgets/listing_tile.dart';
 import '../widgets/state_views.dart';
 
 // SCREEN 4: SEARCH
+
+enum SortOrder { newest, priceLow, priceHigh }
+
+/// Filters and sorts listings. Kept outside the widget so it can be tested.
+List<Listing> filterListings(
+  List<Listing> source, {
+  String query = '',
+  String category = 'All',
+  double? minPrice,
+  double? maxPrice,
+  SortOrder sort = SortOrder.newest,
+}) {
+  final text = query.trim().toLowerCase();
+  final result = source.where((item) {
+    if (text.isNotEmpty && !item.title.toLowerCase().contains(text)) {
+      return false;
+    }
+    if (category != 'All' && item.category != category) return false;
+    if (minPrice != null && item.price < minPrice) return false;
+    if (maxPrice != null && item.price > maxPrice) return false;
+    return true;
+  }).toList();
+
+  switch (sort) {
+    case SortOrder.priceLow:
+      result.sort((a, b) => a.price.compareTo(b.price));
+    case SortOrder.priceHigh:
+      result.sort((a, b) => b.price.compareTo(a.price));
+    case SortOrder.newest:
+      break; // the provider already gives newest first
+  }
+  return result;
+}
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key, required this.onTap});
@@ -24,6 +58,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   // Local filter state for this screen only.
   String category = 'All';
+  SortOrder sort = SortOrder.newest;
   bool filtered = false;
 
   @override
@@ -34,26 +69,29 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  List<Listing> _filter(List<Listing> source) {
-    return source.where((item) {
-      if (!item.title.toLowerCase().contains(query.text.toLowerCase())) {
-        return false;
-      }
-      if (!filtered) return true;
+  void saveSearch() {
+    final text = query.text.trim();
+    if (text.isNotEmpty) context.read<SearchHistoryProvider>().add(text);
+  }
 
-      final minimum = double.tryParse(minPrice.text) ?? 0;
-      final maximum = double.tryParse(maxPrice.text) ?? double.infinity;
-
-      return (category == 'All' || item.category == category) &&
-          item.price >= minimum &&
-          item.price <= maximum;
-    }).toList();
+  void useRecent(String text) {
+    query.text = text;
+    setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ListingProvider>();
-    final items = _filter(provider.activeListings);
+    final history = context.watch<SearchHistoryProvider>();
+
+    final items = filterListings(
+      provider.activeListings,
+      query: query.text,
+      category: filtered ? category : 'All',
+      minPrice: filtered ? double.tryParse(minPrice.text) : null,
+      maxPrice: filtered ? double.tryParse(maxPrice.text) : null,
+      sort: sort,
+    );
 
     List<Widget> results;
     if (provider.isLoading) {
@@ -76,7 +114,10 @@ class _SearchScreenState extends State<SearchScreen> {
           (item) => ListingTile(
             item: item,
             compact: true,
-            onTap: () => widget.onTap(item),
+            onTap: () {
+              saveSearch();
+              widget.onTap(item);
+            },
           ),
         ),
       ];
@@ -88,11 +129,45 @@ class _SearchScreenState extends State<SearchScreen> {
         TextField(
           controller: query,
           onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
+          onSubmitted: (_) => saveSearch(),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
             hintText: 'Search items...',
+            suffixIcon: query.text.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.clear),
+                    onPressed: () => useRecent(''),
+                  ),
           ),
         ),
+        // Recent searches, saved on the device for this user.
+        if (query.text.isEmpty && history.items.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Text('Recent searches'),
+              const Spacer(),
+              TextButton(
+                onPressed: history.clear,
+                child: const Text('Clear'),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            children: history.items
+                .map(
+                  (text) => ActionChip(
+                    avatar: const Icon(Icons.history, size: 16),
+                    label: Text(text),
+                    onPressed: () => useRecent(text),
+                  ),
+                )
+                .toList(),
+          ),
+        ],
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           initialValue: category,
@@ -126,8 +201,29 @@ class _SearchScreenState extends State<SearchScreen> {
           ],
         ),
         const SizedBox(height: 12),
+        DropdownButtonFormField<SortOrder>(
+          initialValue: sort,
+          decoration: const InputDecoration(labelText: 'Sort by'),
+          items: const [
+            DropdownMenuItem(value: SortOrder.newest, child: Text('Newest')),
+            DropdownMenuItem(
+              value: SortOrder.priceLow,
+              child: Text('Price: low to high'),
+            ),
+            DropdownMenuItem(
+              value: SortOrder.priceHigh,
+              child: Text('Price: high to low'),
+            ),
+          ],
+          onChanged: (value) =>
+              setState(() => sort = value ?? SortOrder.newest),
+        ),
+        const SizedBox(height: 12),
         FilledButton(
-          onPressed: () => setState(() => filtered = true),
+          onPressed: () {
+            saveSearch();
+            setState(() => filtered = true);
+          },
           child: const Text('Apply Filters'),
         ),
         const SizedBox(height: 12),
