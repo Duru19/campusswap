@@ -57,15 +57,28 @@ class ChatService {
             .toList());
   }
 
-  /// Saves the message and updates the chat preview in one batch.
-  /// Returns false if the message was saved offline and will sync later.
-  Future<bool> send(String chatId, ChatMessage message, String preview) {
-    final batch = _db.batch();
-    batch.set(_messages(chatId).doc(), message.toMap());
-    batch.update(_chats.doc(chatId), {
+  /// Chat fields written with every new message. If [receiverId] is given,
+  /// their unread count goes up by one.
+  Map<String, dynamic> _previewUpdate(String preview, String? receiverId) {
+    return {
       'lastMessage': preview,
       'updatedAt': DateTime.now().millisecondsSinceEpoch,
-    });
+      if (receiverId != null && receiverId.isNotEmpty)
+        'unread.$receiverId': FieldValue.increment(1),
+    };
+  }
+
+  /// Saves the message and updates the chat preview in one batch.
+  /// Returns false if the message was saved offline and will sync later.
+  Future<bool> send(
+    String chatId,
+    ChatMessage message,
+    String preview, {
+    String? receiverId,
+  }) {
+    final batch = _db.batch();
+    batch.set(_messages(chatId).doc(), message.toMap());
+    batch.update(_chats.doc(chatId), _previewUpdate(preview, receiverId));
     return waitForServer(batch.commit());
   }
 
@@ -73,14 +86,19 @@ class ChatService {
     String chatId,
     String messageId,
     String status,
-    String preview,
-  ) {
+    String preview, {
+    String? receiverId,
+  }) {
     final batch = _db.batch();
     batch.update(_messages(chatId).doc(messageId), {'offerStatus': status});
-    batch.update(_chats.doc(chatId), {
-      'lastMessage': preview,
-      'updatedAt': DateTime.now().millisecondsSinceEpoch,
-    });
+    batch.update(_chats.doc(chatId), _previewUpdate(preview, receiverId));
     return waitForServer(batch.commit());
+  }
+
+  /// Sets the user's unread count back to 0. Does not wait for the
+  /// server, so it also works offline. Errors are ignored: it is tried
+  /// again the next time the chat is opened.
+  void markRead(String chatId, String uid) {
+    _chats.doc(chatId).update({'unread.$uid': 0}).ignore();
   }
 }
