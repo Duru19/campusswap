@@ -1,12 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/review.dart';
+import 'firestore_write.dart';
 
 class ReviewService {
   ReviewService({FirebaseFirestore? db})
-      : _db = db ?? FirebaseFirestore.instance;
+      : _dbOverride = db;
 
-  final FirebaseFirestore _db;
+  // Created lazily so tests can use a fake service without Firebase.
+  final FirebaseFirestore? _dbOverride;
+  FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _reviews =>
       _db.collection('reviews');
@@ -31,8 +34,9 @@ class ReviewService {
 
   /// One review per buyer per listing: the document id is
   /// `listingId_authorId`, so submitting again updates it.
-  Future<void> submit(Review review) async {
+  /// Returns false if the review was saved offline and will sync later.
+  Future<bool> submit(Review review) {
     final id = '${review.listingId}_${review.authorId}';
-    await _reviews.doc(id).set(review.toMap());
+    return waitForServer(_reviews.doc(id).set(review.toMap()));
   }
 }

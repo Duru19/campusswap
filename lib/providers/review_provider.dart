@@ -15,11 +15,13 @@ class ReviewProvider extends ChangeNotifier {
   Stream<List<Review>> watchSellerReviews(String sellerId) =>
       _service.watchSellerReviews(sellerId);
 
-  Future<void> submit(Review review) async {
+  /// Returns false if the review was saved offline and will sync later.
+  Future<bool> submit(Review review) async {
+    if (_submitting) return true; // ignore repeated quick taps
     _submitting = true;
     notifyListeners();
     try {
-      await _service.submit(review);
+      return await _service.submit(review);
     } finally {
       _submitting = false;
       notifyListeners();

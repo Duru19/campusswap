@@ -5,6 +5,7 @@ import '../models/listing.dart';
 import '../models/review.dart';
 import '../providers/auth_provider.dart';
 import '../providers/review_provider.dart';
+import '../services/firestore_write.dart';
 
 // SCREEN 11: LEAVE A REVIEW
 
@@ -51,9 +52,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
 
     try {
-      await provider.submit(review);
+      final synced = await provider.submit(review);
       messenger.showSnackBar(
-        const SnackBar(content: Text('Your review was submitted.')),
+        SnackBar(
+          content: Text(
+            synced ? 'Your review was submitted.' : offlineSavedMessage,
+          ),
+        ),
       );
       navigator.pop();
     } catch (_) {
